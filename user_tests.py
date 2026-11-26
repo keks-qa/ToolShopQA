@@ -1,5 +1,6 @@
 from uuid import uuid4
-
+import os
+from playwright.sync_api import sync_playwright, expect
 import requests
 
 from api_tests import BASE_URL
@@ -45,6 +46,75 @@ def test_registration():
 
     return {**payload, "id": user["id"]}
 
+def test_ui_login(user):
+    ui_url = os.getenv(
+        "UI_BASE_URL",
+        "https://practicesoftwaretesting.com",
+    ).rstrip("/")
+
+    with sync_playwright() as p:
+        p.selectors.set_test_id_attribute("data-test")
+
+        browser = p.chromium.launch(
+            channel="chrome",
+            headless=os.getenv("HEADLESS") == "1",
+        )
+
+        try:
+            page = browser.new_page()
+            page.goto(f"{ui_url}/auth/login")
+
+            page.get_by_test_id("email").fill(user["email"])
+            page.get_by_test_id("password").fill(user["password"])
+
+            # Pratimo odgovor na zahtev koji salje browser.
+            with page.expect_response(
+                lambda response:
+                    response.url == f"{BASE_URL}/users/login"
+                    and response.request.method == "POST"
+            ) as login_info:
+                page.get_by_test_id("login-submit").click()
+
+            login = login_info.value
+            assert login.status == 200, f"Login HTTP {login.status}"
+
+            token = login.json().get("access_token")
+            assert isinstance(token, str) and token, "Nedostaje token"
+
+            # Provera uspesne prijave na stranici.
+            expect(page).to_have_url(
+                f"{ui_url}/account",
+                timeout=20_000,
+            )
+
+            menu = page.get_by_test_id("nav-menu")
+            expect(menu).to_be_visible(timeout=20_000)
+            expect(menu).to_have_text(
+                f"{user['first_name']} {user['last_name']}"
+            )
+
+            # Istim tokenom proveravamo identitet kroz API.
+            profile = requests.get(
+                f"{BASE_URL}/users/me",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=20,
+            )
+
+            assert profile.status_code == 200, (
+                f"Profil HTTP {profile.status_code}"
+            )
+
+            body = profile.json()
+            assert body.get("id") == user["id"], "Pogresan korisnik"
+            assert body.get("email") == user["email"], "Pogresan email"
+
+            print("PASS: UI prijava i API profil odgovaraju novom korisniku")
+            return token
+
+        finally:
+            browser.close()
+
 
 if __name__ == "__main__":
-    test_registration()
+    user = test_registration()
+    test_ui_login(user)
