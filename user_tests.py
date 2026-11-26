@@ -118,6 +118,37 @@ def test_ui_login(user):
             browser.close()
 
 
+def test_access_permissions(token):
+    url = f"{BASE_URL}/users"
+
+    anonymous = requests.get(
+        url,
+        headers={"Accept": "application/json"},
+        allow_redirects=False,
+        timeout=20,
+    )
+
+    assert anonymous.status_code == 401, (
+        f"Bez tokena: ocekivan 401, dobijen {anonymous.status_code}"
+    )
+    print("PASS: neprijavljen korisnik nema pristup — 401")
+
+    regular_user = requests.get(
+        url,
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+        },
+        allow_redirects=False,
+        timeout=20,
+    )
+
+    assert regular_user.status_code == 403, (
+        f"Obican korisnik: ocekivan 403, dobijen {regular_user.status_code}"
+    )
+    print("PASS: obican korisnik nema administratorski pristup — 403")
+
 if __name__ == "__main__":
     user = test_registration()
-    test_ui_login(user)
+    token = test_ui_login(user)
+    test_access_permissions(token)
