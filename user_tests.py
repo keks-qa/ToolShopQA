@@ -78,10 +78,7 @@ def test_ui_login(user):
             login = login_info.value
             assert login.status == 200, f"Login HTTP {login.status}"
 
-            token = login.json().get("access_token")
-            assert isinstance(token, str) and token, "Nedostaje token"
-
-            # Provera uspesne prijave na stranici.
+            # Sacekamo da se zavrsi prelazak na nalog.
             expect(page).to_have_url(
                 f"{ui_url}/account",
                 timeout=20_000,
@@ -92,6 +89,12 @@ def test_ui_login(user):
             expect(menu).to_have_text(
                 f"{user['first_name']} {user['last_name']}"
             )
+
+            # Citamo token koji je aplikacija sacuvala posle prijave.
+            token = page.evaluate(
+                "() => localStorage.getItem('auth-token')"
+            )
+            assert isinstance(token, str) and token, "Nedostaje token"
 
             # Istim tokenom proveravamo identitet kroz API.
             profile = requests.get(
